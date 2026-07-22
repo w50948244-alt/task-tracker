@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- Meta viewport: clave para que la app sea responsive en móvil -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0f1117" />
+    <title>Task Tracker · Lista de tareas</title>
+    <link rel="stylesheet" href="style.css" />
+    <!-- Favicon en línea (emoji) para no depender de un archivo externo -->
+    <link
+      rel="icon"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>"
+    />
+  </head>
+  <body>
+    <main class="container">
+      <header class="header">
+        <h1>Mis tareas</h1>
+        <!-- Contador visible de pendientes vs completadas -->
+        <div class="stats" id="stats" hidden>
+          <div class="stat">
+            <span class="stat-value" id="stat-pending">0</span>
+            <span class="stat-label">Pendientes</span>
+          </div>
+          <div class="stat">
+            <span class="stat-value" id="stat-completed">0</span>
+            <span class="stat-label">Completadas</span>
+          </div>
+        </div>
+      </header>
+
+      <!-- Aviso de carga inicial o de error de conexión con la base de datos -->
+      <div id="status-banner" class="status-banner" role="status" hidden></div>
+
+      <!-- Formulario para agregar tareas -->
+      <form id="task-form" class="task-form" autocomplete="off">
+        <input
+          id="task-input"
+          class="task-input"
+          type="text"
+          placeholder="¿Qué necesitas hacer?"
+          maxlength="500"
+          aria-label="Nueva tarea"
+          required
+        />
+        <button type="submit" class="btn-add" aria-label="Agregar tarea">Agregar</button>
+      </form>
+
+      <!-- Filtros: todas / pendientes / completadas -->
+      <div class="filters" id="filters">
+        <button class="filter-btn is-active" data-filter="all">Todas</button>
+        <button class="filter-btn" data-filter="pending">Pendientes</button>
+        <button class="filter-btn" data-filter="completed">Completadas</button>
+      </div>
+
+      <!-- Lista donde se renderizan las tareas dinámicamente -->
+      <ul id="task-list" class="task-list"></ul>
+
+      <!-- Mensaje que se muestra cuando no hay tareas -->
+      <p id="empty-state" class="empty-state" hidden>
+        No hay tareas todavía. ¡Agrega la primera! 🚀
+      </p>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
