@@ -7,6 +7,8 @@
 // Referencias a los elementos del DOM que usaremos.
 const form = document.getElementById('task-form');
 const input = document.getElementById('task-input');
+const priorityInput = document.getElementById('priority-input');
+const dueDateInput = document.getElementById('due-date-input');
 const list = document.getElementById('task-list');
 const emptyState = document.getElementById('empty-state');
 const filtersBar = document.getElementById('filters');
@@ -14,9 +16,15 @@ const statusBanner = document.getElementById('status-banner');
 const stats = document.getElementById('stats');
 const statPending = document.getElementById('stat-pending');
 const statCompleted = document.getElementById('stat-completed');
+const motivationEl = document.getElementById('motivation');
+const streakEl = document.getElementById('streak');
+const streakCountEl = document.getElementById('streak-count');
 
-// Estado en memoria: la lista de tareas y el filtro activo.
+const PRIORITY_LABELS = { alta: 'Alta', media: 'Media', baja: 'Baja' };
+
+// Estado en memoria: la lista de tareas, la racha y el filtro activo.
 let tasks = [];
+let streak = 0;
 let currentFilter = 'all'; // 'all' | 'pending' | 'completed'
 
 // --------------------------------------------------------------------------
@@ -49,7 +57,7 @@ function setBanner(type, message, { retry = false } = {}) {
     retryBtn.type = 'button';
     retryBtn.className = 'btn-retry';
     retryBtn.textContent = 'Reintentar';
-    retryBtn.addEventListener('click', () => loadTasks());
+    retryBtn.addEventListener('click', () => loadAll());
     statusBanner.appendChild(retryBtn);
   }
 }
@@ -80,12 +88,14 @@ async function api(url, options = {}) {
   return res.status === 204 ? null : res.json();
 }
 
-// Cargar todas las tareas desde el servidor. Se usa tanto en la carga
+// Carga las tareas y la racha desde el servidor. Se usa tanto en la carga
 // inicial como al pulsar "Reintentar" tras un error.
-async function loadTasks() {
+async function loadAll() {
   setBanner('loading', 'Conectando con el servidor…');
   try {
-    tasks = await api('/api/tasks');
+    const [taskList, streakData] = await Promise.all([api('/api/tasks'), api('/api/streak')]);
+    tasks = taskList;
+    streak = streakData.streak;
     setBanner(null);
     render();
   } catch (err) {
@@ -95,41 +105,114 @@ async function loadTasks() {
   }
 }
 
+// Vuelve a pedir la racha al servidor (se llama tras completar una tarea).
+async function refreshStreak() {
+  try {
+    const data = await api('/api/streak');
+    streak = data.streak;
+  } catch (err) {
+    // No es crítico: si falla, simplemente se muestra la racha anterior.
+    console.error('No se pudo actualizar la racha:', err);
+  }
+}
+
 // Crear una tarea nueva.
-async function addTask(title) {
+async function addTask(title, priority, dueDate) {
   const created = await api('/api/tasks', {
     method: 'POST',
-    body: JSON.stringify({ title }),
+    body: JSON.stringify({ title, priority, dueDate: dueDate || null }),
   });
   tasks.unshift(created); // la añadimos al inicio (orden: más reciente primero)
   render();
 }
 
-// Alternar el estado completada/pendiente.
-async function toggleTask(id, completed) {
+// Alternar el estado completada/pendiente. Si se marca como completada, deja
+// que la animación de "completada" se vea antes de redibujar la lista.
+async function toggleTask(id, completed, li) {
+  if (completed && li) {
+    li.classList.add('just-completed');
+  }
+
   const updated = await api(`/api/tasks/${id}`, {
     method: 'PATCH',
     body: JSON.stringify({ completed }),
   });
   tasks = tasks.map((t) => (t.id === id ? updated : t));
+
+  if (completed) {
+    await refreshStreak();
+    await new Promise((resolve) => setTimeout(resolve, 260)); // deja terminar la animación
+  }
   render();
 }
 
-// Editar el título de una tarea.
-async function editTask(id, title) {
+// Editar los campos de una tarea (título, prioridad y/o fecha límite).
+async function editTask(id, fields) {
   const updated = await api(`/api/tasks/${id}`, {
     method: 'PATCH',
-    body: JSON.stringify({ title }),
+    body: JSON.stringify(fields),
   });
   tasks = tasks.map((t) => (t.id === id ? updated : t));
   render();
 }
 
-// Borrar una tarea.
-async function deleteTask(id) {
+// Borrar una tarea, con una animación de desvanecido antes de quitarla.
+async function deleteTask(id, li) {
   await api(`/api/tasks/${id}`, { method: 'DELETE' });
+  if (li) await animateRemoval(li);
   tasks = tasks.filter((t) => t.id !== id);
   render();
+}
+
+// Aplica la clase que dispara la transición de salida y espera a que
+// termine (con un margen de seguridad por si el navegador no dispara
+// "transitionend", por ejemplo si el elemento ya no es visible).
+function animateRemoval(li) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      resolve();
+    };
+    li.addEventListener('transitionend', finish, { once: true });
+    setTimeout(finish, 300);
+    li.classList.add('removing');
+  });
+}
+
+// --------------------------------------------------------------------------
+// Fechas: helpers para comparar "hoy" usando la hora local del navegador,
+// evitando desfases por zona horaria al comparar strings "AAAA-MM-DD".
+// --------------------------------------------------------------------------
+
+function localDateStr(date) {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+// Normaliza due_date a "AAAA-MM-DD": es lo que debería llegar siempre desde
+// el backend, pero si alguna vez llegara como timestamp completo (p. ej.
+// "2020-01-01T00:00:00.000Z") esto lo sigue manejando sin romperse.
+function toDateOnly(value) {
+  return typeof value === 'string' ? value.slice(0, 10) : '';
+}
+
+function formatDueDate(dueDateStr) {
+  const [year, month, day] = toDateOnly(dueDateStr).split('-');
+  return `${day}/${month}/${year}`;
+}
+
+function isOverdue(task) {
+  return Boolean(task.due_date) && !task.completed && toDateOnly(task.due_date) < localDateStr(new Date());
+}
+
+// Una tarea "se completó hoy" si su completed_at cae en el día local actual.
+function isCompletedToday(task) {
+  if (!task.completed_at) return false;
+  return new Date(task.completed_at).toDateString() === new Date().toDateString();
 }
 
 // --------------------------------------------------------------------------
@@ -143,6 +226,23 @@ function getVisibleTasks() {
   return tasks;
 }
 
+// Mensaje motivador según cuántas tareas se completaron hoy.
+function updateMotivation() {
+  const completedToday = tasks.filter(isCompletedToday).length;
+  let message;
+  if (completedToday >= 3) message = '¡Vas muy bien! 🔥';
+  else if (completedToday >= 1) message = 'Sigue así 💪';
+  else message = 'Empecemos hoy';
+  motivationEl.textContent = message;
+  motivationEl.hidden = false;
+}
+
+// Insignia de racha: solo se muestra si hay al menos 1 día acumulado.
+function updateStreakBadge() {
+  streakCountEl.textContent = streak;
+  streakEl.hidden = streak <= 0;
+}
+
 // Dibuja la lista completa a partir del estado en memoria.
 function render() {
   const visible = getVisibleTasks();
@@ -153,6 +253,9 @@ function render() {
   statPending.textContent = pendingCount;
   statCompleted.textContent = completedCount;
   stats.hidden = false;
+
+  updateMotivation();
+  updateStreakBadge();
 
   // Mostramos u ocultamos el mensaje de estado vacío.
   emptyState.hidden = visible.length !== 0;
@@ -177,15 +280,34 @@ function createTaskElement(task) {
   checkbox.checked = task.completed;
   checkbox.setAttribute('aria-label', 'Marcar como completada');
   checkbox.addEventListener('change', () => {
-    toggleTask(task.id, checkbox.checked).catch(showError);
+    toggleTask(task.id, checkbox.checked, li).catch(showError);
   });
 
-  // Título de la tarea (doble clic para editar).
+  // Punto de color según la prioridad (rojo/amarillo/verde).
+  const priorityDot = document.createElement('span');
+  priorityDot.className = `priority-dot priority-${task.priority}`;
+  priorityDot.title = `Prioridad ${PRIORITY_LABELS[task.priority] || task.priority}`;
+
+  // Columna con el título y (si tiene) la fecha límite.
+  const main = document.createElement('div');
+  main.className = 'task-main';
+
   const title = document.createElement('span');
   title.className = 'task-title';
   title.textContent = task.title;
-  title.title = 'Doble clic para editar';
-  title.addEventListener('dblclick', () => startEditing(li, task));
+  title.title = 'Clic para editar';
+  title.addEventListener('click', () => startEditing(li, task));
+  main.appendChild(title);
+
+  if (task.due_date) {
+    const overdue = isOverdue(task);
+    const due = document.createElement('span');
+    due.className = 'task-due' + (overdue ? ' is-overdue' : '');
+    due.textContent = overdue
+      ? `⚠ Venció el ${formatDueDate(task.due_date)} · Atrasada`
+      : `📅 Vence el ${formatDueDate(task.due_date)}`;
+    main.appendChild(due);
+  }
 
   // Botón de borrar.
   const del = document.createElement('button');
@@ -193,51 +315,86 @@ function createTaskElement(task) {
   del.innerHTML = '&times;';
   del.setAttribute('aria-label', 'Borrar tarea');
   del.addEventListener('click', () => {
-    deleteTask(task.id).catch(showError);
+    deleteTask(task.id, li).catch(showError);
   });
 
-  li.append(checkbox, title, del);
+  li.append(checkbox, priorityDot, main, del);
   return li;
 }
 
-// Convierte el título en un input editable en línea.
+// Reemplaza el contenido de la tarea por un mini formulario en línea para
+// editar título, prioridad y fecha límite, sin borrarla y crearla de nuevo.
 function startEditing(li, task) {
-  const editInput = document.createElement('input');
-  editInput.type = 'text';
-  editInput.className = 'task-edit-input';
-  editInput.value = task.title;
-  editInput.maxLength = 500;
+  li.classList.add('editing');
+  li.innerHTML = '';
 
-  // Reemplazamos el <span> del título por el input.
-  const title = li.querySelector('.task-title');
-  li.replaceChild(editInput, title);
-  editInput.focus();
-  editInput.setSelectionRange(editInput.value.length, editInput.value.length);
+  const titleInput = document.createElement('input');
+  titleInput.type = 'text';
+  titleInput.className = 'task-edit-input';
+  titleInput.value = task.title;
+  titleInput.maxLength = 500;
 
-  // Guarda los cambios (o cancela si el texto quedó vacío / sin cambios).
+  const prioritySelect = document.createElement('select');
+  prioritySelect.className = 'priority-select';
+  for (const value of ['baja', 'media', 'alta']) {
+    const opt = document.createElement('option');
+    opt.value = value;
+    opt.textContent = PRIORITY_LABELS[value];
+    if (value === task.priority) opt.selected = true;
+    prioritySelect.appendChild(opt);
+  }
+
+  const dateInput = document.createElement('input');
+  dateInput.type = 'date';
+  dateInput.className = 'date-input';
+  dateInput.value = toDateOnly(task.due_date);
+
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'btn-save';
+  saveBtn.textContent = 'Guardar';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'btn-cancel';
+  cancelBtn.textContent = 'Cancelar';
+
+  const row1 = document.createElement('div');
+  row1.className = 'edit-row';
+  row1.appendChild(titleInput);
+
+  const row2 = document.createElement('div');
+  row2.className = 'edit-row';
+  row2.append(prioritySelect, dateInput, saveBtn, cancelBtn);
+
+  li.append(row1, row2);
+  titleInput.focus();
+  titleInput.setSelectionRange(titleInput.value.length, titleInput.value.length);
+
   const commit = async () => {
-    const newTitle = editInput.value.trim();
-    if (!newTitle || newTitle === task.title) {
-      render(); // descartamos la edición y redibujamos
+    const newTitle = titleInput.value.trim();
+    if (!newTitle) {
+      showError(new Error('El título no puede estar vacío.'));
       return;
     }
     try {
-      await editTask(task.id, newTitle);
+      await editTask(task.id, {
+        title: newTitle,
+        priority: prioritySelect.value,
+        dueDate: dateInput.value || null,
+      });
     } catch (err) {
       showError(err);
       render();
     }
   };
 
-  // Enter confirma, Escape cancela.
-  editInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') editInput.blur();
-    if (e.key === 'Escape') {
-      editInput.value = task.title;
-      render();
-    }
+  saveBtn.addEventListener('click', commit);
+  cancelBtn.addEventListener('click', () => render());
+  titleInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') commit();
+    if (e.key === 'Escape') render();
   });
-  editInput.addEventListener('blur', commit);
 }
 
 // Muestra un error puntual (crear/editar/borrar) en el banner de estado,
@@ -258,8 +415,10 @@ form.addEventListener('submit', async (e) => {
   const title = input.value.trim();
   if (!title) return;
   try {
-    await addTask(title);
+    await addTask(title, priorityInput.value, dueDateInput.value);
     input.value = '';
+    priorityInput.value = 'media';
+    dueDateInput.value = '';
     input.focus();
   } catch (err) {
     showError(err);
@@ -279,4 +438,4 @@ filtersBar.addEventListener('click', (e) => {
 });
 
 // Carga inicial al abrir la página.
-loadTasks();
+loadAll();

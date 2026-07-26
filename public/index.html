@@ -5,7 +5,7 @@
     <!-- Meta viewport: clave para que la app sea responsive en móvil -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0f1117" />
-    <title>Task Tracker · Lista de tareas</title>
+    <title>RomanoFit · Lista de tareas</title>
     <link rel="stylesheet" href="style.css" />
     <!-- Favicon en línea (emoji) para no depender de un archivo externo -->
     <link
@@ -16,7 +16,18 @@
   <body>
     <main class="container">
       <header class="header">
-        <h1>Mis tareas</h1>
+        <h1>RomanoFit</h1>
+
+        <!-- Mensaje motivador según las tareas completadas hoy -->
+        <p class="motivation" id="motivation" hidden></p>
+
+        <!-- Racha de días consecutivos completando al menos una tarea -->
+        <div class="streak" id="streak" hidden>
+          <span class="streak-flame" aria-hidden="true">🔥</span>
+          <span id="streak-count">0</span>
+          <span class="streak-label">días seguidos</span>
+        </div>
+
         <!-- Contador visible de pendientes vs completadas -->
         <div class="stats" id="stats" hidden>
           <div class="stat">
@@ -43,6 +54,17 @@
           maxlength="500"
           aria-label="Nueva tarea"
           required
+        />
+        <select id="priority-input" class="priority-select" aria-label="Prioridad">
+          <option value="baja">Baja</option>
+          <option value="media" selected>Media</option>
+          <option value="alta">Alta</option>
+        </select>
+        <input
+          id="due-date-input"
+          class="date-input"
+          type="date"
+          aria-label="Fecha límite (opcional)"
         />
         <button type="submit" class="btn-add" aria-label="Agregar tarea">Agregar</button>
       </form>

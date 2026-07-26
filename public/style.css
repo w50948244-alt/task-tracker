@@ -17,6 +17,9 @@
   --danger: #ef4444;
   --radius: 12px;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  /* El selector de fecha nativo usa el tema del sistema por defecto (iconos
+     oscuros sobre fondo oscuro, ilegibles). Forzamos el esquema oscuro. */
+  color-scheme: dark;
 }
 
 /* Reset básico y modelo de caja predecible */
@@ -26,6 +29,13 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+/* Cualquier elemento con el atributo "hidden" debe ocultarse SIEMPRE, sin
+   importar qué otras clases tenga (p. ej. ".status-banner" fija display:flex,
+   lo que de otro modo ganaría por venir de la hoja de estilos del autor). */
+[hidden] {
+  display: none !important;
 }
 
 body {
@@ -53,6 +63,33 @@ body {
   font-size: clamp(1.6rem, 4vw, 2.2rem);
   font-weight: 700;
   letter-spacing: -0.02em;
+}
+
+/* --- Mensaje motivador según tareas completadas hoy --- */
+.motivation {
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  margin-top: 0.4rem;
+}
+
+/* --- Racha de días consecutivos --- */
+.streak {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-top: 0.6rem;
+  padding: 0.3rem 0.75rem;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  border-radius: 999px;
+  font-size: 0.85rem;
+  color: #fbbf24;
+  font-weight: 600;
+}
+
+.streak-label {
+  font-weight: 400;
+  color: var(--text-muted);
 }
 
 /* --- Contador de pendientes vs completadas --- */
@@ -144,12 +181,13 @@ body {
 /* --- Formulario de nueva tarea --- */
 .task-form {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.6rem;
   margin-bottom: 1.25rem;
 }
 
 .task-input {
-  flex: 1;
+  flex: 1 1 200px;
   min-width: 0; /* permite que el input se encoja en móvil */
   padding: 0.85rem 1rem;
   background: var(--surface);
@@ -165,6 +203,26 @@ body {
 }
 
 .task-input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
+}
+
+/* Selector de prioridad e input de fecha: mismo look que el input de texto */
+.priority-select,
+.date-input {
+  flex: 1 1 110px;
+  padding: 0.85rem 0.75rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  color: var(--text);
+  font-size: 0.95rem;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.priority-select:focus,
+.date-input:focus {
   outline: none;
   border-color: var(--accent);
   box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.25);
@@ -233,12 +291,15 @@ body {
   display: flex;
   align-items: center;
   gap: 0.75rem;
+  max-height: 400px; /* permite animar el colapso al borrar */
   padding: 0.85rem 1rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
   animation: fade-in 0.2s ease;
+  transition: opacity 0.25s ease, transform 0.25s ease, max-height 0.25s ease,
+    margin 0.25s ease, padding 0.25s ease, border-width 0.25s ease;
 }
 
 @keyframes fade-in {
@@ -249,6 +310,38 @@ body {
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+/* Animación de salida al borrar una tarea: se desvanece y colapsa */
+.task-item.removing {
+  opacity: 0;
+  transform: translateX(12px);
+  max-height: 0;
+  margin: 0;
+  padding-top: 0;
+  padding-bottom: 0;
+  border-width: 0;
+  overflow: hidden;
+}
+
+/* Pequeño pulso al marcar una tarea como completada */
+.task-item.just-completed {
+  animation: complete-pulse 0.3s ease;
+}
+
+@keyframes complete-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  40% {
+    transform: scale(1.015);
+    opacity: 0.6;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
   }
 }
 
@@ -283,24 +376,83 @@ body {
   transform: rotate(45deg);
 }
 
-.task-title {
+/* Punto de color según la prioridad (rojo/amarillo/verde) */
+.priority-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.priority-dot.priority-alta {
+  background: var(--danger);
+}
+
+.priority-dot.priority-media {
+  background: #f59e0b;
+}
+
+.priority-dot.priority-baja {
+  background: var(--success);
+}
+
+/* Columna con el título y, si tiene, la fecha límite debajo */
+.task-main {
   flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.task-title {
   min-width: 0;
   word-break: break-word;
   cursor: pointer;
+  transition: color 0.2s ease;
 }
 
-/* Estilo de tarea completada: tachada y atenuada */
+/* Estilo de tarea completada: tachada y atenuada, con transición suave */
 .task-item.completed .task-title {
   color: var(--text-muted);
   text-decoration: line-through;
 }
 
-/* Input de edición en línea (aparece al hacer doble clic en el título) */
+.task-due {
+  font-size: 0.78rem;
+  color: var(--text-muted);
+}
+
+/* Fecha límite vencida en una tarea todavía pendiente */
+.task-due.is-overdue {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* --- Edición en línea (aparece al hacer clic en el título) --- */
+.task-item.editing {
+  align-items: stretch;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.edit-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.edit-row .priority-select,
+.edit-row .date-input {
+  flex: 1 1 110px;
+  padding: 0.5rem 0.6rem;
+  font-size: 0.9rem;
+}
+
 .task-edit-input {
   flex: 1;
   min-width: 0;
-  padding: 0.35rem 0.5rem;
+  padding: 0.5rem 0.6rem;
   background: var(--bg);
   border: 1px solid var(--accent);
   border-radius: 8px;
@@ -310,6 +462,36 @@ body {
 
 .task-edit-input:focus {
   outline: none;
+}
+
+.btn-save,
+.btn-cancel {
+  padding: 0.5rem 0.9rem;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.btn-save {
+  background: var(--accent);
+  color: #fff;
+}
+
+.btn-save:hover {
+  background: var(--accent-hover);
+}
+
+.btn-cancel {
+  background: transparent;
+  color: var(--text-muted);
+  border-color: var(--border);
+}
+
+.btn-cancel:hover {
+  color: var(--text);
+  border-color: var(--accent);
 }
 
 /* Botón de borrar */

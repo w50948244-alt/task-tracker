@@ -5,7 +5,13 @@
 // y cerrar una conexión por cada petición).
 // --------------------------------------------------------------------------
 
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
+
+// Por defecto "pg" convierte las columnas DATE en objetos Date de JS a
+// medianoche UTC, lo que puede desfasar el día al mostrarlo según la zona
+// horaria del servidor. Como solo nos interesa el texto "AAAA-MM-DD" (la
+// fecha límite de una tarea, sin hora), devolvemos el valor tal cual llega.
+types.setTypeParser(1082, (value) => value); // 1082 = OID del tipo DATE en PostgreSQL
 
 // La cadena de conexión llega por la variable de entorno DATABASE_URL.
 // Railway (y la mayoría de proveedores) la inyectan automáticamente.
@@ -65,10 +71,14 @@ async function waitForDatabase(retries = 5, delayMs = 2000) {
   }
 }
 
-// initDb: espera la conexión y crea la tabla "tasks" si todavía no existe.
-// Se ejecuta una sola vez al arrancar el servidor.
+// initDb: espera la conexión y deja el esquema al día. Se ejecuta una sola
+// vez al arrancar el servidor, y es seguro correrla cada vez (todas las
+// sentencias son idempotentes: "IF NOT EXISTS" / "ON CONFLICT DO NOTHING").
+// Así, cualquier despliegue nuevo migra la base de datos automáticamente sin
+// pasos manuales.
 async function initDb() {
   await waitForDatabase();
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS tasks (
       id          SERIAL PRIMARY KEY,
@@ -77,6 +87,53 @@ async function initDb() {
       created_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
+
+  // Columnas añadidas para prioridad, fecha límite y fecha de finalización.
+  // "ADD COLUMN IF NOT EXISTS" no hace nada si ya existen (por ejemplo, en
+  // una base de datos que ya tenía la tabla "tasks" de antes).
+  await pool.query(`
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priority     TEXT NOT NULL DEFAULT 'media';
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS due_date     DATE;
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS completed_at TIMESTAMPTZ;
+  `);
+
+  // Tabla de un solo registro (id = 1) que guarda la racha de días
+  // consecutivos completando al menos una tarea.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS app_state (
+      id                  INTEGER PRIMARY KEY DEFAULT 1,
+      current_streak      INTEGER NOT NULL DEFAULT 0,
+      last_completed_date DATE
+    );
+  `);
+  await pool.query(`INSERT INTO app_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING;`);
+}
+
+// Se llama cuando una tarea pasa de pendiente a completada. Actualiza la
+// racha de días consecutivos:
+// - si ya se completó algo hoy, la racha no cambia (no cuenta dos veces);
+// - si lo último completado fue ayer, la racha sube en 1;
+// - en cualquier otro caso (primera vez, o hubo un día sin completar nada),
+//   la racha se reinicia en 1.
+async function bumpStreak() {
+  const { rows } = await pool.query(`
+    UPDATE app_state
+    SET current_streak = CASE
+          WHEN last_completed_date = CURRENT_DATE THEN current_streak
+          WHEN last_completed_date = CURRENT_DATE - INTERVAL '1 day' THEN current_streak + 1
+          ELSE 1
+        END,
+        last_completed_date = CURRENT_DATE
+    WHERE id = 1
+    RETURNING current_streak;
+  `);
+  return rows[0].current_streak;
+}
+
+// Lee la racha actual (0 si nunca se completó nada).
+async function getStreak() {
+  const { rows } = await pool.query('SELECT current_streak FROM app_state WHERE id = 1');
+  return rows[0] ? rows[0].current_streak : 0;
 }
 
 module.exports = {
@@ -84,4 +141,6 @@ module.exports = {
   query: (text, params) => pool.query(text, params),
   initDb,
   isConnectionError,
+  bumpStreak,
+  getStreak,
 };

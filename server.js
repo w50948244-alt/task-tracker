@@ -20,6 +20,18 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
 // --------------------------------------------------------------------------
+// Validación de los campos nuevos (prioridad y fecha límite), compartida
+// entre las rutas POST y PATCH.
+// --------------------------------------------------------------------------
+const VALID_PRIORITIES = ['alta', 'media', 'baja'];
+const COLUMNS = 'id, title, completed, priority, due_date, created_at, completed_at';
+
+// Acepta fechas en formato "AAAA-MM-DD" (el que produce <input type="date">).
+function isValidDateString(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
+}
+
+// --------------------------------------------------------------------------
 // Rutas de la API REST
 // Todas devuelven JSON y viven bajo el prefijo /api/tasks
 // --------------------------------------------------------------------------
@@ -28,7 +40,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 app.get('/api/tasks', async (req, res, next) => {
   try {
     const { rows } = await db.query(
-      'SELECT id, title, completed, created_at FROM tasks ORDER BY created_at DESC, id DESC'
+      `SELECT ${COLUMNS} FROM tasks ORDER BY created_at DESC, id DESC`
     );
     res.json(rows);
   } catch (err) {
@@ -36,7 +48,17 @@ app.get('/api/tasks', async (req, res, next) => {
   }
 });
 
-// POST /api/tasks -> Crear una tarea nueva
+// GET /api/streak -> Racha de días consecutivos completando al menos una tarea
+app.get('/api/streak', async (req, res, next) => {
+  try {
+    const streak = await db.getStreak();
+    res.json({ streak });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/tasks -> Crear una tarea nueva (con prioridad y fecha límite opcionales)
 app.post('/api/tasks', async (req, res, next) => {
   try {
     // Validamos y limpiamos el título recibido.
@@ -45,9 +67,27 @@ app.post('/api/tasks', async (req, res, next) => {
       return res.status(400).json({ error: 'El título de la tarea es obligatorio.' });
     }
 
+    // Prioridad: si no se especifica, usamos "media" por defecto.
+    let priority = 'media';
+    if (req.body.priority !== undefined) {
+      if (!VALID_PRIORITIES.includes(req.body.priority)) {
+        return res.status(400).json({ error: 'La prioridad debe ser "alta", "media" o "baja".' });
+      }
+      priority = req.body.priority;
+    }
+
+    // Fecha límite: opcional. Vacía/ausente = sin fecha (NULL).
+    let dueDate = null;
+    if (req.body.dueDate) {
+      if (!isValidDateString(req.body.dueDate)) {
+        return res.status(400).json({ error: 'La fecha límite no es válida (usa el formato AAAA-MM-DD).' });
+      }
+      dueDate = req.body.dueDate;
+    }
+
     const { rows } = await db.query(
-      'INSERT INTO tasks (title) VALUES ($1) RETURNING id, title, completed, created_at',
-      [title]
+      `INSERT INTO tasks (title, priority, due_date) VALUES ($1, $2, $3) RETURNING ${COLUMNS}`,
+      [title, priority, dueDate]
     );
     res.status(201).json(rows[0]);
   } catch (err) {
@@ -55,9 +95,9 @@ app.post('/api/tasks', async (req, res, next) => {
   }
 });
 
-// PATCH /api/tasks/:id -> Editar el título y/o el estado (completada/pendiente)
-// Aceptamos actualizaciones parciales: se puede enviar solo "title", solo
-// "completed", o ambos.
+// PATCH /api/tasks/:id -> Editar título, prioridad, fecha límite y/o estado
+// (completada/pendiente). Aceptamos actualizaciones parciales: se puede
+// enviar cualquier subconjunto de estos campos.
 app.patch('/api/tasks/:id', async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -79,9 +119,40 @@ app.patch('/api/tasks/:id', async (req, res, next) => {
       values.push(title);
     }
 
+    if (req.body.priority !== undefined) {
+      if (!VALID_PRIORITIES.includes(req.body.priority)) {
+        return res.status(400).json({ error: 'La prioridad debe ser "alta", "media" o "baja".' });
+      }
+      fields.push(`priority = $${i++}`);
+      values.push(req.body.priority);
+    }
+
+    if (req.body.dueDate !== undefined) {
+      let dueDate = null;
+      if (req.body.dueDate) {
+        if (!isValidDateString(req.body.dueDate)) {
+          return res.status(400).json({ error: 'La fecha límite no es válida (usa el formato AAAA-MM-DD).' });
+        }
+        dueDate = req.body.dueDate;
+      }
+      fields.push(`due_date = $${i++}`);
+      values.push(dueDate);
+    }
+
+    // Si se cambia "completed", necesitamos saber el valor anterior para
+    // no sumar la racha dos veces sobre una tarea que ya estaba completada.
+    let justCompleted = false;
     if (typeof req.body.completed === 'boolean') {
+      const current = await db.query('SELECT completed FROM tasks WHERE id = $1', [id]);
+      if (current.rows.length === 0) {
+        return res.status(404).json({ error: 'Tarea no encontrada.' });
+      }
+      justCompleted = req.body.completed === true && current.rows[0].completed === false;
+
       fields.push(`completed = $${i++}`);
       values.push(req.body.completed);
+      // completed_at se marca al completar y se limpia al reabrir la tarea.
+      fields.push(`completed_at = ${req.body.completed ? 'NOW()' : 'NULL'}`);
     }
 
     if (fields.length === 0) {
@@ -90,13 +161,18 @@ app.patch('/api/tasks/:id', async (req, res, next) => {
 
     values.push(id); // el último placeholder es el id del WHERE
     const { rows } = await db.query(
-      `UPDATE tasks SET ${fields.join(', ')} WHERE id = $${i} RETURNING id, title, completed, created_at`,
+      `UPDATE tasks SET ${fields.join(', ')} WHERE id = $${i} RETURNING ${COLUMNS}`,
       values
     );
 
     if (rows.length === 0) {
       return res.status(404).json({ error: 'Tarea no encontrada.' });
     }
+
+    if (justCompleted) {
+      await db.bumpStreak();
+    }
+
     res.json(rows[0]);
   } catch (err) {
     next(err);
