@@ -107,6 +107,37 @@ async function initDb() {
     );
   `);
   await pool.query(`INSERT INTO app_state (id) VALUES (1) ON CONFLICT (id) DO NOTHING;`);
+
+  // Categorías para agrupar tareas (p. ej. "Trabajo", "Estudio", "Personal"),
+  // cada una con un color propio.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS categories (
+      id         SERIAL PRIMARY KEY,
+      name       TEXT UNIQUE NOT NULL,
+      color      TEXT NOT NULL,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  // Sembramos tres categorías de ejemplo solo la primerísima vez (cuando la
+  // tabla está completamente vacía), para que la app no arranque sin nada
+  // que mostrar. Si el usuario las borra después, no se vuelven a crear.
+  await pool.query(`
+    INSERT INTO categories (name, color)
+    SELECT * FROM (VALUES
+      ('Trabajo',  '#3b82f6'),
+      ('Estudio',  '#8b5cf6'),
+      ('Personal', '#10b981')
+    ) AS seed(name, color)
+    WHERE NOT EXISTS (SELECT 1 FROM categories);
+  `);
+
+  // Cada tarea puede pertenecer opcionalmente a una categoría. Si se borra
+  // la categoría, la tarea no se borra: simplemente queda sin categoría.
+  await pool.query(`
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS category_id
+      INTEGER REFERENCES categories(id) ON DELETE SET NULL;
+  `);
 }
 
 // Se llama cuando una tarea pasa de pendiente a completada. Actualiza la

@@ -20,54 +20,71 @@ app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
 // --------------------------------------------------------------------------
-// Validación de los campos nuevos (prioridad y fecha límite), compartida
-// entre las rutas POST y PATCH.
+// Validación compartida entre rutas.
 // --------------------------------------------------------------------------
 const VALID_PRIORITIES = ['alta', 'media', 'baja'];
-const COLUMNS = 'id, title, completed, priority, due_date, created_at, completed_at';
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 // Acepta fechas en formato "AAAA-MM-DD" (el que produce <input type="date">).
 function isValidDateString(value) {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
 }
 
+// Lee y valida el "categoryId" opcional del cuerpo de la petición.
+// Devuelve { ok: true, value } o { ok: false, error }.
+function parseCategoryId(rawValue) {
+  if (rawValue === null || rawValue === undefined || rawValue === '') {
+    return { ok: true, value: null };
+  }
+  const categoryId = Number(rawValue);
+  if (!Number.isInteger(categoryId)) {
+    return { ok: false, error: 'La categoría no es válida.' };
+  }
+  return { ok: true, value: categoryId };
+}
+
+// Trae una tarea junto con el nombre/color de su categoría (si tiene).
+async function fetchTaskWithCategory(id) {
+  const { rows } = await db.query(
+    `SELECT t.id, t.title, t.completed, t.priority, t.due_date, t.created_at, t.completed_at,
+            t.category_id, c.name AS category_name, c.color AS category_color
+     FROM tasks t
+     LEFT JOIN categories c ON c.id = t.category_id
+     WHERE t.id = $1`,
+    [id]
+  );
+  return rows[0];
+}
+
 // --------------------------------------------------------------------------
-// Rutas de la API REST
-// Todas devuelven JSON y viven bajo el prefijo /api/tasks
+// Rutas de tareas
 // --------------------------------------------------------------------------
 
-// GET /api/tasks -> Listar todas las tareas (las más recientes primero)
+// GET /api/tasks -> Listar todas las tareas (las más recientes primero),
+// incluyendo el nombre y color de su categoría.
 app.get('/api/tasks', async (req, res, next) => {
   try {
-    const { rows } = await db.query(
-      `SELECT ${COLUMNS} FROM tasks ORDER BY created_at DESC, id DESC`
-    );
+    const { rows } = await db.query(`
+      SELECT t.id, t.title, t.completed, t.priority, t.due_date, t.created_at, t.completed_at,
+             t.category_id, c.name AS category_name, c.color AS category_color
+      FROM tasks t
+      LEFT JOIN categories c ON c.id = t.category_id
+      ORDER BY t.created_at DESC, t.id DESC
+    `);
     res.json(rows);
   } catch (err) {
     next(err);
   }
 });
 
-// GET /api/streak -> Racha de días consecutivos completando al menos una tarea
-app.get('/api/streak', async (req, res, next) => {
-  try {
-    const streak = await db.getStreak();
-    res.json({ streak });
-  } catch (err) {
-    next(err);
-  }
-});
-
-// POST /api/tasks -> Crear una tarea nueva (con prioridad y fecha límite opcionales)
+// POST /api/tasks -> Crear una tarea (prioridad, fecha límite y categoría opcionales)
 app.post('/api/tasks', async (req, res, next) => {
   try {
-    // Validamos y limpiamos el título recibido.
     const title = typeof req.body.title === 'string' ? req.body.title.trim() : '';
     if (!title) {
       return res.status(400).json({ error: 'El título de la tarea es obligatorio.' });
     }
 
-    // Prioridad: si no se especifica, usamos "media" por defecto.
     let priority = 'media';
     if (req.body.priority !== undefined) {
       if (!VALID_PRIORITIES.includes(req.body.priority)) {
@@ -76,7 +93,6 @@ app.post('/api/tasks', async (req, res, next) => {
       priority = req.body.priority;
     }
 
-    // Fecha límite: opcional. Vacía/ausente = sin fecha (NULL).
     let dueDate = null;
     if (req.body.dueDate) {
       if (!isValidDateString(req.body.dueDate)) {
@@ -85,19 +101,24 @@ app.post('/api/tasks', async (req, res, next) => {
       dueDate = req.body.dueDate;
     }
 
+    const categoryResult = parseCategoryId(req.body.categoryId);
+    if (!categoryResult.ok) {
+      return res.status(400).json({ error: categoryResult.error });
+    }
+
     const { rows } = await db.query(
-      `INSERT INTO tasks (title, priority, due_date) VALUES ($1, $2, $3) RETURNING ${COLUMNS}`,
-      [title, priority, dueDate]
+      'INSERT INTO tasks (title, priority, due_date, category_id) VALUES ($1, $2, $3, $4) RETURNING id',
+      [title, priority, dueDate, categoryResult.value]
     );
-    res.status(201).json(rows[0]);
+    const task = await fetchTaskWithCategory(rows[0].id);
+    res.status(201).json(task);
   } catch (err) {
     next(err);
   }
 });
 
-// PATCH /api/tasks/:id -> Editar título, prioridad, fecha límite y/o estado
-// (completada/pendiente). Aceptamos actualizaciones parciales: se puede
-// enviar cualquier subconjunto de estos campos.
+// PATCH /api/tasks/:id -> Editar título, prioridad, fecha límite, categoría
+// y/o estado (completada/pendiente). Actualizaciones parciales.
 app.patch('/api/tasks/:id', async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -105,7 +126,6 @@ app.patch('/api/tasks/:id', async (req, res, next) => {
       return res.status(400).json({ error: 'ID inválido.' });
     }
 
-    // Construimos dinámicamente la consulta según los campos recibidos.
     const fields = [];
     const values = [];
     let i = 1; // contador de placeholders $1, $2, ...
@@ -139,6 +159,15 @@ app.patch('/api/tasks/:id', async (req, res, next) => {
       values.push(dueDate);
     }
 
+    if (req.body.categoryId !== undefined) {
+      const categoryResult = parseCategoryId(req.body.categoryId);
+      if (!categoryResult.ok) {
+        return res.status(400).json({ error: categoryResult.error });
+      }
+      fields.push(`category_id = $${i++}`);
+      values.push(categoryResult.value);
+    }
+
     // Si se cambia "completed", necesitamos saber el valor anterior para
     // no sumar la racha dos veces sobre una tarea que ya estaba completada.
     let justCompleted = false;
@@ -159,9 +188,9 @@ app.patch('/api/tasks/:id', async (req, res, next) => {
       return res.status(400).json({ error: 'No hay campos válidos para actualizar.' });
     }
 
-    values.push(id); // el último placeholder es el id del WHERE
+    values.push(id);
     const { rows } = await db.query(
-      `UPDATE tasks SET ${fields.join(', ')} WHERE id = $${i} RETURNING ${COLUMNS}`,
+      `UPDATE tasks SET ${fields.join(', ')} WHERE id = $${i} RETURNING id`,
       values
     );
 
@@ -173,7 +202,8 @@ app.patch('/api/tasks/:id', async (req, res, next) => {
       await db.bumpStreak();
     }
 
-    res.json(rows[0]);
+    const task = await fetchTaskWithCategory(rows[0].id);
+    res.json(task);
   } catch (err) {
     next(err);
   }
@@ -198,9 +228,94 @@ app.delete('/api/tasks/:id', async (req, res, next) => {
 });
 
 // --------------------------------------------------------------------------
+// Rutas de categorías
+// --------------------------------------------------------------------------
+
+// GET /api/categories -> Listar categorías (orden alfabético)
+app.get('/api/categories', async (req, res, next) => {
+  try {
+    const { rows } = await db.query('SELECT id, name, color FROM categories ORDER BY name');
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/categories -> Crear una categoría nueva
+app.post('/api/categories', async (req, res, next) => {
+  try {
+    const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    if (!name) {
+      return res.status(400).json({ error: 'El nombre de la categoría es obligatorio.' });
+    }
+
+    const color = req.body.color;
+    if (!HEX_COLOR_RE.test(color || '')) {
+      return res.status(400).json({ error: 'El color debe ser hexadecimal, por ejemplo "#8b5cf6".' });
+    }
+
+    const { rows } = await db.query(
+      'INSERT INTO categories (name, color) VALUES ($1, $2) RETURNING id, name, color',
+      [name, color]
+    );
+    res.status(201).json(rows[0]);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// DELETE /api/categories/:id -> Borrar una categoría (las tareas que la
+// usaban quedan sin categoría, no se borran).
+app.delete('/api/categories/:id', async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) {
+      return res.status(400).json({ error: 'ID inválido.' });
+    }
+
+    const { rowCount } = await db.query('DELETE FROM categories WHERE id = $1', [id]);
+    if (rowCount === 0) {
+      return res.status(404).json({ error: 'Categoría no encontrada.' });
+    }
+    res.status(204).end();
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --------------------------------------------------------------------------
+// GET /api/streak -> Racha de días consecutivos completando al menos una tarea
+// --------------------------------------------------------------------------
+app.get('/api/streak', async (req, res, next) => {
+  try {
+    const streak = await db.getStreak();
+    res.json({ streak });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --------------------------------------------------------------------------
+// GET /api/stats -> Tareas completadas por día en los últimos 7 días
+// (incluye hoy y los días sin ninguna tarea completada, con conteo 0).
+// --------------------------------------------------------------------------
+app.get('/api/stats', async (req, res, next) => {
+  try {
+    const { rows } = await db.query(`
+      SELECT gs::date AS date, COUNT(t.id)::int AS count
+      FROM generate_series(CURRENT_DATE - INTERVAL '6 days', CURRENT_DATE, INTERVAL '1 day') AS gs
+      LEFT JOIN tasks t ON t.completed_at::date = gs::date
+      GROUP BY gs
+      ORDER BY gs
+    `);
+    res.json(rows);
+  } catch (err) {
+    next(err);
+  }
+});
+
+// --------------------------------------------------------------------------
 // Manejador de errores centralizado: cualquier error de las rutas cae aquí.
-// Si la base de datos no responde, devolvemos 503 con un mensaje claro en
-// vez del genérico 500, para que el frontend pueda mostrarlo tal cual.
 // --------------------------------------------------------------------------
 app.use((err, req, res, next) => {
   console.error('[ERROR]', err);
@@ -209,6 +324,14 @@ app.use((err, req, res, next) => {
     return res.status(503).json({
       error: 'No se pudo conectar con la base de datos. Intenta de nuevo en unos segundos.',
     });
+  }
+  // Violación de llave foránea (p. ej. category_id que ya no existe).
+  if (err.code === '23503') {
+    return res.status(400).json({ error: 'La categoría seleccionada no existe.' });
+  }
+  // Violación de restricción única (p. ej. nombre de categoría repetido).
+  if (err.code === '23505') {
+    return res.status(409).json({ error: 'Ya existe una categoría con ese nombre.' });
   }
 
   res.status(500).json({ error: 'Error interno del servidor.' });
@@ -220,8 +343,8 @@ app.use((err, req, res, next) => {
 // --------------------------------------------------------------------------
 const PORT = process.env.PORT || 3000;
 
-// Inicializamos la base de datos (espera la conexión y crea la tabla si no
-// existe) y luego levantamos el servidor. Si la BD no responde tras varios
+// Inicializamos la base de datos (espera la conexión y crea/migra el
+// esquema) y luego levantamos el servidor. Si la BD no responde tras varios
 // reintentos, no arrancamos y lo dejamos claro en el log.
 db.initDb()
   .then(() => {

@@ -4,14 +4,16 @@ Lista de tareas full-stack lista para producción: **Node.js + Express + Postgre
 
 ## Características
 
-- API REST completa: crear, listar, editar, marcar como completada/pendiente y borrar tareas.
+- Diseño tipo app móvil premium: tarjetas, iconos SVG inline, tema claro/oscuro alternable (persistido en `localStorage`) y barra de navegación inferior fija (Tareas / Estadísticas).
+- Categorías personalizadas con color propio para agrupar tareas, con chips de filtro y un modal de gestión (crear/borrar).
 - Prioridad (alta/media/baja) con color distintivo, y fecha límite opcional con aviso visual si la tarea está atrasada.
-- Edición en línea (clic sobre el título) de título, prioridad y fecha límite, sin borrar la tarea.
-- Animación de desvanecido al borrar una tarea, y un pulso suave al completarla.
+- Búsqueda rápida de tareas por texto, en tiempo real.
+- Panel de estadísticas con una gráfica de barras (SVG, sin librerías) de tareas completadas por día en la última semana, y un resumen por categoría.
+- Edición en línea (clic sobre el título) de título, prioridad, fecha límite y categoría, sin borrar la tarea.
+- Animación de desvanecido al borrar una tarea, y una confirmación animada (check + destello) al completarla.
 - Mensaje motivador y racha de días consecutivos completando al menos una tarea.
-- Frontend sin frameworks, con filtros (todas / pendientes / completadas) y contador visible de tareas pendientes vs completadas.
-- Mensaje de carga mientras se conecta por primera vez, y aviso claro con botón de "Reintentar" si la base de datos no responde.
-- Interfaz responsive: se ve bien en móvil y escritorio.
+- Loading states con skeleton loaders (en vez de texto de "cargando"), y estado vacío con ilustración SVG.
+- Frontend sin frameworks: todo HTML, CSS y JavaScript vanilla.
 - Solo dos dependencias en producción (`express` y `pg`): las variables de entorno se cargan con la flag nativa de Node, sin necesitar `dotenv`.
 - Listo para desplegar en Railway (usa `DATABASE_URL` y `PORT` automáticamente). El esquema de la base de datos se migra solo al arrancar (ver "Migraciones" más abajo).
 
@@ -64,19 +66,23 @@ task-tracker/
 
 ## API REST
 
-| Método | Ruta             | Descripción                                         | Cuerpo (JSON)                                                              |
-| ------ | ---------------- | ---------------------------------------------------- | --------------------------------------------------------------------------- |
-| GET    | `/api/tasks`     | Lista todas las tareas                                | —                                                                            |
-| GET    | `/api/streak`    | Racha de días consecutivos completando tareas         | —                                                                            |
-| POST   | `/api/tasks`     | Crea una tarea (`priority` y `dueDate` son opcionales) | `{ "title": "...", "priority": "alta", "dueDate": "2026-08-01" }`            |
-| PATCH  | `/api/tasks/:id` | Edita cualquier subconjunto de campos (parcial)       | `{ "title": "...", "priority": "media", "dueDate": null, "completed": true }` |
-| DELETE | `/api/tasks/:id` | Borra una tarea                                       | —                                                                            |
+| Método | Ruta                  | Descripción                                            | Cuerpo (JSON)                                                                             |
+| ------ | --------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| GET    | `/api/tasks`          | Lista todas las tareas (incluye nombre/color de categoría) | —                                                                                            |
+| POST   | `/api/tasks`          | Crea una tarea (`priority`, `dueDate`, `categoryId` opcionales) | `{ "title": "...", "priority": "alta", "dueDate": "2026-08-01", "categoryId": 1 }`           |
+| PATCH  | `/api/tasks/:id`      | Edita cualquier subconjunto de campos (parcial)          | `{ "title": "...", "priority": "media", "dueDate": null, "categoryId": null, "completed": true }` |
+| DELETE | `/api/tasks/:id`      | Borra una tarea                                          | —                                                                                            |
+| GET    | `/api/categories`     | Lista las categorías (orden alfabético)                  | —                                                                                            |
+| POST   | `/api/categories`     | Crea una categoría                                       | `{ "name": "Salud", "color": "#06b6d4" }`                                                    |
+| DELETE | `/api/categories/:id` | Borra una categoría (sus tareas quedan sin categoría)     | —                                                                                            |
+| GET    | `/api/streak`         | Racha de días consecutivos completando tareas             | —                                                                                            |
+| GET    | `/api/stats`          | Tareas completadas por día en los últimos 7 días           | —                                                                                            |
 
-`priority` acepta `"alta"`, `"media"` o `"baja"` (por defecto `"media"`). `dueDate` usa el formato `AAAA-MM-DD`; enviar `null` o cadena vacía la borra.
+`priority` acepta `"alta"`, `"media"` o `"baja"` (por defecto `"media"`). `dueDate` usa el formato `AAAA-MM-DD`; enviar `null` o cadena vacía la borra. `categoryId` acepta el `id` de una categoría existente o `null` para quitarla. `color` debe ser hexadecimal (`#rrggbb`).
 
 ## Migraciones de base de datos
 
-No hace falta correr ningún comando SQL manual. `db.js` ejecuta al arrancar (`initDb()`) sentencias `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` y `CREATE TABLE IF NOT EXISTS`, que son idempotentes: no rompen nada si ya existen, y se aplican solas tanto en una base de datos nueva como en una que ya tenía la tabla `tasks` de una versión anterior. Basta con desplegar la nueva versión (o reiniciar el servidor) para que el esquema quede al día.
+No hace falta correr ningún comando SQL manual. `db.js` ejecuta al arrancar (`initDb()`) sentencias `ALTER TABLE ... ADD COLUMN IF NOT EXISTS` y `CREATE TABLE IF NOT EXISTS`, que son idempotentes: no rompen nada si ya existen, y se aplican solas tanto en una base de datos nueva como en una que ya tenía la tabla `tasks` de una versión anterior. Esto incluye la nueva tabla `categories` (con tres categorías de ejemplo sembradas solo si la tabla está vacía) y la columna `tasks.category_id`. Basta con desplegar la nueva versión (o reiniciar el servidor) para que el esquema quede al día.
 
 ## Despliegue en Railway
 
