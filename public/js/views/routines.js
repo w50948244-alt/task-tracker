@@ -21,6 +21,7 @@ const saveForm = document.getElementById('save-routine-form');
 const routineNameInput = document.getElementById('routine-name-input');
 const routinesListEl = document.getElementById('routines-list');
 const routinesEmptyEl = document.getElementById('routines-empty');
+const routinesSkeletonEl = document.getElementById('routines-skeleton');
 
 let selectedGroups = [];
 
@@ -46,9 +47,11 @@ function renderMuscleChips() {
 
 function renderPreview(routine) {
   previewExercisesEl.innerHTML = '';
-  for (const ex of routine.exercises) {
-    previewExercisesEl.appendChild(buildExerciseEditRow(ex));
-  }
+  // Cada ejercicio aparece un poco después que el anterior (ver
+  // exercise-row.js), para que la rutina se sienta "construida" en vivo.
+  routine.exercises.forEach((ex, index) => {
+    previewExercisesEl.appendChild(buildExerciseEditRow(ex, index));
+  });
   previewCard.hidden = false;
 }
 
@@ -67,6 +70,8 @@ async function generate() {
 }
 
 function renderSavedRoutines() {
+  routinesSkeletonEl.hidden = true;
+  routinesListEl.hidden = false;
   routinesListEl.innerHTML = '';
   routinesEmptyEl.hidden = state.routines.length !== 0;
 
@@ -155,10 +160,13 @@ export function init() {
 }
 
 export async function activate() {
+  routinesSkeletonEl.hidden = false;
+  routinesListEl.hidden = true;
   try {
     state.routines = await api.getRoutines();
     renderSavedRoutines();
   } catch (err) {
+    routinesSkeletonEl.hidden = true;
     showError(err);
   }
 }

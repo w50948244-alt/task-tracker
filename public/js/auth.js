@@ -88,7 +88,7 @@ function renderGoogleButton(clientId) {
     callback: async (response) => {
       try {
         const user = await api.loginWithGoogle(response.credential);
-        showSuccess('✓ Sesión iniciada con Google');
+        showSuccess('Sesión iniciada con Google');
         await handleAuthenticated(user);
       } catch (err) {
         showError(err);
@@ -163,7 +163,7 @@ export function initAuth() {
     submitBtn.disabled = true;
     try {
       const user = mode === 'login' ? await api.login(email, password) : await api.register(email, password);
-      showSuccess(mode === 'login' ? '✓ Sesión iniciada' : '✓ Cuenta creada');
+      showSuccess(mode === 'login' ? 'Sesión iniciada' : 'Cuenta creada');
       await handleAuthenticated(user);
     } catch (err) {
       showError(err);

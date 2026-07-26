@@ -22,11 +22,19 @@ function makeNumberField(container, labelText, className, value, min, step) {
 }
 
 // ex: { exerciseId, name, muscleGroup, unit, sets, reps, weightKg }
-export function buildExerciseEditRow(ex) {
+// staggerIndex (opcional): si se pasa, la fila aparece con una animación de
+// entrada retrasada según su posición, para que la lista se "construya"
+// ejercicio por ejercicio en vez de aparecer toda de golpe.
+export function buildExerciseEditRow(ex, staggerIndex) {
   const li = document.createElement('li');
   li.className = 'exercise-edit-item';
   li.dataset.exerciseId = ex.exerciseId ?? '';
   li.dataset.exerciseName = ex.name;
+
+  if (staggerIndex !== undefined) {
+    li.classList.add('exercise-row-enter');
+    li.style.animationDelay = `${staggerIndex * 70}ms`;
+  }
 
   const header = document.createElement('div');
   header.className = 'exercise-edit-header';

@@ -67,6 +67,30 @@
         <section class="view" id="view-home">
           <p class="motivation" id="home-motivation" hidden></p>
 
+          <div class="summary-cards" id="summary-cards" hidden>
+            <div class="summary-card">
+              <span class="summary-card-icon" id="summary-streak-icon" aria-hidden="true">🔥</span>
+              <div class="summary-card-body">
+                <span class="summary-card-value" id="summary-streak-value">0 días</span>
+                <span class="summary-card-label">Racha actual</span>
+              </div>
+            </div>
+            <div class="summary-card" id="summary-routine-card">
+              <span class="summary-card-icon" id="summary-routine-icon" aria-hidden="true"></span>
+              <div class="summary-card-body">
+                <span class="summary-card-value" id="summary-routine-value">–</span>
+                <span class="summary-card-label">Próxima rutina</span>
+              </div>
+            </div>
+            <div class="summary-card">
+              <span class="summary-card-icon" id="summary-weight-icon" aria-hidden="true"></span>
+              <div class="summary-card-body">
+                <span class="summary-card-value" id="summary-weight-value">–</span>
+                <span class="summary-card-label">Último peso</span>
+              </div>
+            </div>
+          </div>
+
           <div class="stats-row" id="home-stats" hidden>
             <div class="stat-pill">
               <span class="stat-value" id="stat-total-workouts">0</span>
@@ -127,7 +151,11 @@
           </div>
 
           <h2 class="view-title">Rutinas guardadas</h2>
-          <ul class="entity-list" id="routines-list"></ul>
+          <ul class="task-list" id="routines-skeleton" aria-hidden="true">
+            <li class="skeleton-item"></li>
+            <li class="skeleton-item"></li>
+          </ul>
+          <ul class="entity-list" id="routines-list" hidden></ul>
           <p class="empty-hint" id="routines-empty" hidden>
             Todavía no guardaste ninguna rutina. ¡Genera la primera arriba! 🚀
           </p>
@@ -137,7 +165,11 @@
         <section class="view" id="view-train" hidden>
           <div id="train-picker">
             <h2 class="view-title">Elige una rutina</h2>
-            <ul class="entity-list" id="train-routine-list"></ul>
+            <ul class="task-list" id="train-skeleton" aria-hidden="true">
+              <li class="skeleton-item"></li>
+              <li class="skeleton-item"></li>
+            </ul>
+            <ul class="entity-list" id="train-routine-list" hidden></ul>
             <p class="empty-hint" id="train-empty" hidden>
               Crea una rutina en la pestaña "Rutinas" para empezar a entrenar.
             </p>
@@ -164,7 +196,15 @@
           <h2 class="view-title">Peso corporal</h2>
           <div class="card chart-card">
             <div class="chart-spinner" id="weight-chart-spinner"><span class="spinner"></span></div>
-            <svg id="weight-chart" class="weight-chart" viewBox="0 0 280 140" hidden></svg>
+            <svg
+              id="weight-chart"
+              class="weight-chart"
+              viewBox="0 0 280 140"
+              width="280"
+              height="140"
+              preserveAspectRatio="xMidYMid meet"
+              hidden
+            ></svg>
             <p class="chart-empty" id="weight-chart-empty" hidden>Todavía no registraste tu peso.</p>
           </div>
           <form id="weight-form" class="weight-form" autocomplete="off" novalidate>
@@ -173,7 +213,10 @@
           </form>
 
           <h2 class="view-title">Récords personales</h2>
-          <ul class="entity-list" id="records-list"></ul>
+          <ul class="task-list" id="records-skeleton" aria-hidden="true">
+            <li class="skeleton-item"></li>
+          </ul>
+          <ul class="entity-list" id="records-list" hidden></ul>
           <p class="empty-hint" id="records-empty" hidden>
             Todavía no tienes récords. ¡Registra un entrenamiento para empezar! 🏆
           </p>

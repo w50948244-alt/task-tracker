@@ -22,12 +22,21 @@ export function registerActivateHandlers(handlers) {
 }
 
 export function switchView(name) {
-  if (!viewEls[name]) return;
+  const newEl = viewEls[name];
+  if (!newEl) return;
 
   Object.entries(viewEls).forEach(([key, el]) => {
     el.hidden = key !== name;
   });
   navButtons.forEach((btn) => btn.classList.toggle('is-active', btn.dataset.view === name));
+
+  // Reinicia la animación de entrada de la vista de forma explícita
+  // (quitar la clase, forzar un reflow, y volver a ponerla), en vez de
+  // confiar en que el navegador la reinicie solo al pasar de
+  // display:none a visible (es inconsistente entre navegadores).
+  newEl.classList.remove('view-enter');
+  void newEl.offsetWidth;
+  newEl.classList.add('view-enter');
 
   if (activateHandlers[name]) activateHandlers[name]();
 }

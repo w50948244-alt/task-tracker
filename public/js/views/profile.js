@@ -63,7 +63,7 @@ export function init() {
         goal: goalInput.value,
       });
       fillForm();
-      showSuccess('✓ Perfil actualizado');
+      showSuccess('Perfil actualizado');
     } catch (err) {
       showError(err);
     }

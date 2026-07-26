@@ -14,6 +14,7 @@ import { switchView } from '../router.js';
 
 const pickerEl = document.getElementById('train-picker');
 const routineListEl = document.getElementById('train-routine-list');
+const trainSkeletonEl = document.getElementById('train-skeleton');
 const emptyEl = document.getElementById('train-empty');
 const sessionEl = document.getElementById('train-session');
 const stopwatchTimeEl = document.getElementById('stopwatch-time');
@@ -32,6 +33,8 @@ let startTime = null;
 let timerInterval = null;
 
 function renderRoutinePicker() {
+  trainSkeletonEl.hidden = true;
+  routineListEl.hidden = false;
   routineListEl.innerHTML = '';
   emptyEl.hidden = state.routines.length !== 0;
 
@@ -145,10 +148,13 @@ export function init() {
 
 export async function activate() {
   if (activeRoutine) return; // hay una sesión en curso: no la interrumpimos
+  trainSkeletonEl.hidden = false;
+  routineListEl.hidden = true;
   try {
     state.routines = await api.getRoutines();
     renderRoutinePicker();
   } catch (err) {
+    trainSkeletonEl.hidden = true;
     showError(err);
   }
 }

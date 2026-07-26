@@ -298,7 +298,24 @@ select {
   display: flex;
   flex-direction: column;
   gap: 1rem;
-  animation: fade-in 0.25s ease;
+}
+
+/* Transición de página: router.js quita y vuelve a poner esta clase (con un
+   reflow forzado en medio) cada vez que se cambia de pestaña, para que la
+   animación se reinicie de forma confiable en todos los navegadores. */
+.view.view-enter {
+  animation: view-in 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes view-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .view-title {
@@ -333,6 +350,90 @@ select {
 .motivation {
   color: var(--text-muted);
   font-size: 0.95rem;
+}
+
+/* ---- Tarjetas de resumen: racha, próxima rutina, último peso ---- */
+.summary-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.summary-card {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.9rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  animation: card-in 0.4s ease forwards;
+}
+
+/* Entrada escalonada: cada tarjeta aparece un poco después que la anterior. */
+.summary-card:nth-child(1) {
+  animation-delay: 0.05s;
+}
+.summary-card:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.summary-card:nth-child(3) {
+  animation-delay: 0.25s;
+}
+
+@keyframes card-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.summary-card-icon {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 1.15rem;
+}
+
+.summary-card-icon svg {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.summary-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+
+.summary-card-value {
+  font-size: 0.98rem;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.summary-card-label {
+  font-size: 0.75rem;
+  color: var(--text-muted);
 }
 
 .stats-row {
@@ -641,6 +742,13 @@ select {
   gap: 0.55rem;
 }
 
+/* Al generar una rutina nueva, cada ejercicio aparece uno por uno (el delay
+   lo asigna JS por índice, ver exercise-row.js). */
+.exercise-edit-item.exercise-row-enter {
+  opacity: 0;
+  animation: card-in 0.35s ease forwards;
+}
+
 .exercise-edit-header {
   display: flex;
   align-items: center;
@@ -778,8 +886,11 @@ select {
 }
 
 .weight-chart {
+  display: block;
   width: 100%;
   height: auto;
+  aspect-ratio: 280 / 140; /* respaldo explícito: algunos navegadores no infieren
+                              la altura desde el viewBox dentro de un contenedor flex */
 }
 
 .weight-line {
@@ -798,6 +909,45 @@ select {
   fill: var(--accent);
   stroke: var(--surface);
   stroke-width: 2;
+  transition: r 0.15s ease;
+}
+
+.weight-point.is-active {
+  r: 5;
+}
+
+/* Círculo invisible más grande, para que sea fácil tocar el punto en
+   celular sin depender de acertarle al puntito de 3px exactos. */
+.weight-point-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+
+.chart-tooltip {
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.chart-tooltip-bg {
+  fill: var(--surface-2);
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.chart-tooltip-text {
+  fill: var(--text);
+  font-size: 9px;
+  font-weight: 700;
+  font-family: inherit;
+  text-anchor: middle;
+}
+
+.chart-tooltip-date {
+  fill: var(--text-muted);
+  font-size: 7.5px;
+  font-weight: 400;
+  font-family: inherit;
+  text-anchor: middle;
 }
 
 .weight-axis-label {
