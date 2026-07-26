@@ -25,6 +25,17 @@ async function request(url, options = {}) {
 }
 
 export const api = {
+  getAuthConfig: () => request('/api/auth/config'),
+  getMe: () => request('/api/auth/me'),
+  register: (email, password) =>
+    request('/api/auth/register', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  login: (email, password) =>
+    request('/api/auth/login', { method: 'POST', body: JSON.stringify({ email, password }) }),
+  loginWithGoogle: (credential) =>
+    request('/api/auth/google', { method: 'POST', body: JSON.stringify({ credential }) }),
+  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  completeOnboarding: () => request('/api/auth/onboarding-complete', { method: 'POST' }),
+
   getProfile: () => request('/api/profile'),
   saveProfile: (fields) => request('/api/profile', { method: 'PUT', body: JSON.stringify(fields) }),
 

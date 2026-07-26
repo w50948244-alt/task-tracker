@@ -1,7 +1,8 @@
 // app.js
 // --------------------------------------------------------------------------
-// Punto de entrada del frontend: conecta la navegación con las 5 vistas y
-// carga los datos globales (perfil y racha) al arrancar.
+// Punto de entrada del frontend: revisa la sesión, muestra login o la app,
+// conecta la navegación con las 5 vistas, y dispara el tutorial de
+// bienvenida para usuarios nuevos.
 // --------------------------------------------------------------------------
 
 import { api } from './api.js';
@@ -9,6 +10,8 @@ import { state } from './state.js';
 import { showError } from './ui.js';
 import { svgIcon } from './icons.js';
 import { registerActivateHandlers, switchView } from './router.js';
+import { initAuth, onAuth, checkSession } from './auth.js';
+import { initOnboarding, startOnboarding } from './onboarding.js';
 
 import * as home from './views/home.js';
 import * as routines from './views/routines.js';
@@ -28,6 +31,8 @@ routines.init();
 train.init();
 progress.init();
 profile.init();
+initAuth();
+initOnboarding();
 
 registerActivateHandlers({
   home: home.activate,
@@ -37,8 +42,9 @@ registerActivateHandlers({
   profile: profile.activate,
 });
 
-// Datos globales necesarios en varias vistas (saludo, racha) + primera vista.
-async function bootstrap() {
+// Se ejecuta cada vez que hay una sesión válida (al cargar la página, tras
+// iniciar sesión, registrarse, o entrar con Google).
+onAuth(async (user) => {
   try {
     const [profileData, streakData] = await Promise.all([api.getProfile(), api.getStreak()]);
     state.profile = profileData;
@@ -47,6 +53,11 @@ async function bootstrap() {
     showError(err);
   }
   switchView('home');
-}
 
-bootstrap();
+  // El tutorial solo aparece la primera vez (queda guardado en la BD).
+  if (!user.hasSeenOnboarding) {
+    startOnboarding();
+  }
+});
+
+checkSession();

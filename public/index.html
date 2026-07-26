@@ -10,9 +10,41 @@
       rel="icon"
       href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💪</text></svg>"
     />
+    <!-- Google Identity Services: no hace nada hasta que se llama a
+         google.accounts.id.initialize(), así que es seguro cargarlo siempre,
+         incluso si el login con Google no está configurado. -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
   </head>
   <body>
-    <div class="app">
+    <!-- ==================== Pantalla de acceso (login / registro) ==================== -->
+    <div class="auth-screen" id="auth-screen" hidden>
+      <div class="auth-card card">
+        <h1 class="brand auth-brand">RomanoFit</h1>
+        <p class="auth-subtitle" id="auth-subtitle">Inicia sesión para continuar</p>
+
+        <div class="google-btn-container" id="google-btn-container" hidden></div>
+        <div class="auth-divider" id="auth-divider" hidden><span>o</span></div>
+
+        <form id="auth-form" class="auth-form" autocomplete="on" novalidate>
+          <label class="profile-field">
+            <span>Correo</span>
+            <input id="auth-email" type="email" inputmode="email" autocomplete="email" required />
+          </label>
+          <label class="profile-field">
+            <span>Contraseña</span>
+            <input id="auth-password" type="password" autocomplete="current-password" minlength="8" required />
+          </label>
+          <button type="submit" class="btn-add" id="auth-submit-btn">Iniciar sesión</button>
+        </form>
+
+        <p class="auth-toggle">
+          <span id="auth-toggle-text">¿No tienes cuenta?</span>
+          <button type="button" class="link-btn" id="auth-toggle-btn">Crear cuenta</button>
+        </p>
+      </div>
+    </div>
+
+    <div class="app" id="app-root" hidden>
       <!-- ==================== Encabezado ==================== -->
       <header class="topbar">
         <div class="topbar-row">
@@ -135,8 +167,8 @@
             <svg id="weight-chart" class="weight-chart" viewBox="0 0 280 140" hidden></svg>
             <p class="chart-empty" id="weight-chart-empty" hidden>Todavía no registraste tu peso.</p>
           </div>
-          <form id="weight-form" class="weight-form" autocomplete="off">
-            <input id="weight-input" type="number" step="0.1" min="1" max="400" placeholder="Peso en kg" required />
+          <form id="weight-form" class="weight-form" autocomplete="off" novalidate>
+            <input id="weight-input" type="number" step="any" inputmode="decimal" min="1" max="400" placeholder="Peso en kg" required />
             <button type="submit" class="btn-add">Registrar</button>
           </form>
 
@@ -153,7 +185,7 @@
         <!-- ==================== Vista: Perfil ==================== -->
         <section class="view" id="view-profile" hidden>
           <h2 class="view-title">Tu perfil</h2>
-          <form id="profile-form" class="card profile-form" autocomplete="off">
+          <form id="profile-form" class="card profile-form" autocomplete="off" novalidate>
             <label class="profile-field">
               <span>Nombre</span>
               <input id="profile-name" type="text" maxlength="80" placeholder="Tu nombre" />
@@ -161,15 +193,15 @@
             <div class="form-row">
               <label class="profile-field">
                 <span>Edad</span>
-                <input id="profile-age" type="number" min="10" max="100" placeholder="Años" />
+                <input id="profile-age" type="number" step="any" inputmode="numeric" min="10" max="100" placeholder="Años" />
               </label>
               <label class="profile-field">
                 <span>Peso (kg)</span>
-                <input id="profile-weight" type="number" step="0.1" min="1" max="400" placeholder="kg" />
+                <input id="profile-weight" type="number" step="any" inputmode="decimal" min="1" max="400" placeholder="kg" />
               </label>
               <label class="profile-field">
                 <span>Altura (cm)</span>
-                <input id="profile-height" type="number" step="0.5" min="1" max="260" placeholder="cm" />
+                <input id="profile-height" type="number" step="any" inputmode="decimal" min="1" max="260" placeholder="cm" />
               </label>
             </div>
             <label class="profile-field">
@@ -183,6 +215,11 @@
             </label>
             <button type="submit" class="btn-add">Guardar perfil</button>
           </form>
+
+          <div class="card account-card">
+            <p class="account-email" id="account-email"></p>
+            <button type="button" class="btn-cancel-wide" id="logout-btn">Cerrar sesión</button>
+          </div>
         </section>
       </main>
 
@@ -219,6 +256,20 @@
         <p id="celebration-duration"></p>
         <ul class="celebration-records" id="celebration-records"></ul>
         <button type="button" class="btn-add" id="celebration-close">Genial</button>
+      </div>
+    </div>
+
+    <!-- ==================== Tutorial de bienvenida (solo primera vez) ==================== -->
+    <div class="modal-overlay" id="onboarding-modal" hidden>
+      <div class="modal card onboarding-modal" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+        <div class="celebration-icon" id="onboarding-emoji">🏋️</div>
+        <h3 id="onboarding-title"></h3>
+        <p id="onboarding-body"></p>
+        <div class="onboarding-dots" id="onboarding-dots"></div>
+        <div class="onboarding-actions">
+          <button type="button" class="btn-cancel-wide" id="onboarding-skip">Saltar</button>
+          <button type="button" class="btn-add" id="onboarding-next">Siguiente</button>
+        </div>
       </div>
     </div>
 

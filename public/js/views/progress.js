@@ -6,7 +6,7 @@
 
 import { api } from '../api.js';
 import { state } from '../state.js';
-import { showError } from '../ui.js';
+import { showError, showSuccess, shakeInvalid, clearInvalid } from '../ui.js';
 import { renderWeightChart } from '../charts.js';
 import { formatDate, formatDuration } from '../utils.js';
 
@@ -82,14 +82,21 @@ async function loadWeightLogs() {
 }
 
 export function init() {
+  weightInput.addEventListener('input', () => clearInvalid(weightInput));
+
   weightForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const weightKg = Number(weightInput.value);
-    if (!weightKg) return;
+    if (weightInput.value === '' || Number.isNaN(weightKg) || weightKg < 1 || weightKg > 400) {
+      shakeInvalid(weightInput);
+      showError(new Error('Ingresa un peso válido en kg.'));
+      return;
+    }
     try {
       await api.addWeightLog(weightKg);
       weightInput.value = '';
       await loadWeightLogs();
+      showSuccess('✓ Peso registrado');
     } catch (err) {
       showError(err);
     }

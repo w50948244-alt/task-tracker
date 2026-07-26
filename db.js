@@ -507,26 +507,43 @@ async function seedExercises() {
 // despliegue nuevo migra la base de datos automáticamente sin pasos
 // manuales.
 //
-// Esta versión reemplaza por completo el esquema anterior de "lista de
-// tareas" por el de la app de fitness: se eliminan las tablas viejas
-// (tasks, categories, app_state) porque ya no se usan.
+// Esta versión agrega cuentas de usuario: cada rutina, entrenamiento, peso
+// y récord ahora pertenece a un usuario. Como las tablas anteriores no
+// tenían ningún concepto de "dueño", no hay forma de asignarles un usuario
+// real, así que se recrean vacías (igual que se hizo antes al pasar de
+// "lista de tareas" a esta app de fitness). La librería de ejercicios
+// (`exercises`) es compartida por todos los usuarios y NO se toca.
 // --------------------------------------------------------------------------
 async function initDb() {
   await waitForDatabase();
 
-  // El proyecto pasó de ser una lista de tareas a una app de fitness: las
-  // tablas antiguas ya no tienen ninguna ruta que las use, así que las
-  // eliminamos. CASCADE se lleva también sus llaves foráneas asociadas.
   await pool.query(`
-    DROP TABLE IF EXISTS tasks CASCADE;
-    DROP TABLE IF EXISTS categories CASCADE;
-    DROP TABLE IF EXISTS app_state CASCADE;
+    DROP TABLE IF EXISTS personal_records CASCADE;
+    DROP TABLE IF EXISTS workout_exercises CASCADE;
+    DROP TABLE IF EXISTS workouts CASCADE;
+    DROP TABLE IF EXISTS routine_exercises CASCADE;
+    DROP TABLE IF EXISTS routines CASCADE;
+    DROP TABLE IF EXISTS weight_logs CASCADE;
+    DROP TABLE IF EXISTS user_profile CASCADE;
+    DROP TABLE IF EXISTS app_streak CASCADE;
   `);
 
-  // ---- Perfil de usuario (fila única, id = 1: la app es de un solo usuario) ----
+  // ---- Cuentas de usuario ----
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id                  SERIAL PRIMARY KEY,
+      email               TEXT UNIQUE NOT NULL,
+      password_hash       TEXT,
+      google_id           TEXT UNIQUE,
+      has_seen_onboarding BOOLEAN NOT NULL DEFAULT FALSE,
+      created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  // ---- Perfil de usuario (una fila por usuario) ----
   await pool.query(`
     CREATE TABLE IF NOT EXISTS user_profile (
-      id         INTEGER PRIMARY KEY DEFAULT 1,
+      user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       name       TEXT,
       age        INTEGER,
       weight_kg  NUMERIC(5,2),
@@ -535,9 +552,8 @@ async function initDb() {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
-  await pool.query(`INSERT INTO user_profile (id) VALUES (1) ON CONFLICT (id) DO NOTHING;`);
 
-  // ---- Librería de ejercicios ----
+  // ---- Librería de ejercicios (compartida por todos los usuarios) ----
   await pool.query(`
     CREATE TABLE IF NOT EXISTS exercises (
       id             SERIAL PRIMARY KEY,
@@ -554,6 +570,7 @@ async function initDb() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS routines (
       id            SERIAL PRIMARY KEY,
+      user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       name          TEXT NOT NULL,
       muscle_groups TEXT[] NOT NULL,
       created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -575,6 +592,7 @@ async function initDb() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS workouts (
       id               SERIAL PRIMARY KEY,
+      user_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       routine_id       INTEGER REFERENCES routines(id) ON DELETE SET NULL,
       routine_name     TEXT NOT NULL,
       duration_seconds INTEGER NOT NULL DEFAULT 0,
@@ -597,60 +615,68 @@ async function initDb() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS weight_logs (
       id        SERIAL PRIMARY KEY,
+      user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       weight_kg NUMERIC(5,2) NOT NULL,
       logged_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
   `);
 
-  // ---- Récords personales: un máximo por ejercicio ----
+  // ---- Récords personales: un máximo por ejercicio y usuario ----
   await pool.query(`
     CREATE TABLE IF NOT EXISTS personal_records (
       id            SERIAL PRIMARY KEY,
-      exercise_id   INTEGER NOT NULL UNIQUE REFERENCES exercises(id),
+      user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      exercise_id   INTEGER NOT NULL REFERENCES exercises(id),
       exercise_name TEXT NOT NULL,
       weight_kg     NUMERIC(6,2) NOT NULL,
       reps          INTEGER NOT NULL,
       workout_id    INTEGER REFERENCES workouts(id) ON DELETE SET NULL,
-      achieved_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      achieved_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      UNIQUE (user_id, exercise_id)
     );
   `);
 
-  // ---- Racha de días consecutivos entrenando (fila única, id = 1) ----
+  // ---- Racha de días consecutivos entrenando (una fila por usuario) ----
   await pool.query(`
     CREATE TABLE IF NOT EXISTS app_streak (
-      id                INTEGER PRIMARY KEY DEFAULT 1,
+      user_id           INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
       current_streak    INTEGER NOT NULL DEFAULT 0,
       last_workout_date DATE
     );
   `);
-  await pool.query(`INSERT INTO app_streak (id) VALUES (1) ON CONFLICT (id) DO NOTHING;`);
 }
 
 // Se llama al guardar un entrenamiento. Misma lógica que cualquier racha de
 // hábito diario: si ya se entrenó hoy no duplica el conteo; si lo último
 // fue ayer, suma 1; si hubo un hueco de más de un día, reinicia en 1.
-async function bumpStreak() {
-  const { rows } = await pool.query(`
-    UPDATE app_streak
+// Usa upsert porque puede ser la primera vez que este usuario entrena.
+async function bumpStreak(userId) {
+  const { rows } = await pool.query(
+    `
+    INSERT INTO app_streak (user_id, current_streak, last_workout_date)
+    VALUES ($1, 1, CURRENT_DATE)
+    ON CONFLICT (user_id) DO UPDATE
     SET current_streak = CASE
-          WHEN last_workout_date = CURRENT_DATE THEN current_streak
-          WHEN last_workout_date = CURRENT_DATE - INTERVAL '1 day' THEN current_streak + 1
+          WHEN app_streak.last_workout_date = CURRENT_DATE THEN app_streak.current_streak
+          WHEN app_streak.last_workout_date = CURRENT_DATE - INTERVAL '1 day' THEN app_streak.current_streak + 1
           ELSE 1
         END,
         last_workout_date = CURRENT_DATE
-    WHERE id = 1
     RETURNING current_streak;
-  `);
+  `,
+    [userId]
+  );
   return rows[0].current_streak;
 }
 
-async function getStreak() {
-  const { rows } = await pool.query('SELECT current_streak FROM app_streak WHERE id = 1');
+async function getStreak(userId) {
+  const { rows } = await pool.query('SELECT current_streak FROM app_streak WHERE user_id = $1', [userId]);
   return rows[0] ? rows[0].current_streak : 0;
 }
 
 module.exports = {
   query: (text, params) => pool.query(text, params),
+  pool, // lo usa connect-pg-simple para guardar las sesiones en PostgreSQL
   initDb,
   isConnectionError,
   bumpStreak,
