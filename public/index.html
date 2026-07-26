@@ -2,43 +2,28 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <!-- Meta viewport: clave para que la app sea responsive en móvil -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#0b0d14" />
-    <title>RomanoFit · Lista de tareas</title>
+    <meta name="theme-color" content="#0a0b0f" />
+    <title>RomanoFit · Entrena con propósito</title>
     <link rel="stylesheet" href="style.css" />
-    <!-- Favicon en línea (emoji) para no depender de un archivo externo -->
     <link
       rel="icon"
-      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✅</text></svg>"
+      href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>💪</text></svg>"
     />
-    <script>
-      // Aplicamos el tema guardado ANTES de pintar la página, para evitar
-      // el parpadeo de "flash del tema equivocado" (FOUC) al cargar.
-      (function () {
-        var saved = localStorage.getItem('theme');
-        var theme = saved || (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-        document.documentElement.setAttribute('data-theme', theme);
-      })();
-    </script>
   </head>
   <body>
     <div class="app">
       <!-- ==================== Encabezado ==================== -->
       <header class="topbar">
         <div class="topbar-row">
-          <h1 class="brand">RomanoFit</h1>
-          <button id="theme-toggle" class="icon-btn" type="button" aria-label="Cambiar tema claro/oscuro"></button>
-        </div>
-
-        <!-- Mensaje motivador según las tareas completadas hoy -->
-        <p class="motivation" id="motivation" hidden></p>
-
-        <!-- Racha de días consecutivos completando al menos una tarea -->
-        <div class="streak" id="streak" hidden>
-          <span class="streak-flame" aria-hidden="true">🔥</span>
-          <span id="streak-count">0</span>
-          <span class="streak-label">días seguidos</span>
+          <div>
+            <p class="greeting" id="greeting">Hola 👋</p>
+            <h1 class="brand">RomanoFit</h1>
+          </div>
+          <div class="streak-badge" id="streak-badge" hidden>
+            <span class="flame" aria-hidden="true">🔥</span>
+            <span id="streak-count">0</span>
+          </div>
         </div>
       </header>
 
@@ -46,158 +31,197 @@
       <div id="status-banner" class="status-banner" role="status" hidden></div>
 
       <main class="content">
-        <!-- ==================== Vista: Tareas ==================== -->
-        <section class="view" id="view-tasks">
-          <!-- Contador visible de pendientes vs completadas -->
-          <div class="stats-row" id="stats" hidden>
+        <!-- ==================== Vista: Inicio ==================== -->
+        <section class="view" id="view-home">
+          <p class="motivation" id="home-motivation" hidden></p>
+
+          <div class="stats-row" id="home-stats" hidden>
             <div class="stat-pill">
-              <span class="stat-value" id="stat-pending">0</span>
-              <span class="stat-label">Pendientes</span>
+              <span class="stat-value" id="stat-total-workouts">0</span>
+              <span class="stat-label">Entrenamientos</span>
             </div>
             <div class="stat-pill">
-              <span class="stat-value" id="stat-completed">0</span>
-              <span class="stat-label">Completadas</span>
+              <span class="stat-value" id="stat-total-records">0</span>
+              <span class="stat-label">Récords</span>
+            </div>
+            <div class="stat-pill">
+              <span class="stat-value" id="stat-current-weight">–</span>
+              <span class="stat-label">Peso actual</span>
             </div>
           </div>
 
-          <!-- Búsqueda rápida -->
-          <div class="search-field" id="search-field" hidden>
-            <span class="search-icon" id="search-icon" aria-hidden="true"></span>
-            <input
-              id="search-input"
-              type="search"
-              placeholder="Buscar tareas…"
-              aria-label="Buscar tareas por texto"
-            />
-          </div>
-
-          <!-- Chips de categorías (filtro) -->
-          <div class="category-chips" id="category-chips" hidden></div>
-
-          <!-- Formulario para agregar tareas -->
-          <form id="task-form" class="task-form card" hidden autocomplete="off">
-            <input
-              id="task-input"
-              class="task-input"
-              type="text"
-              placeholder="¿Qué necesitas hacer?"
-              maxlength="500"
-              aria-label="Nueva tarea"
-              required
-            />
-            <div class="form-row">
-              <label class="field-with-icon">
-                <span class="field-icon" id="icon-priority" aria-hidden="true"></span>
-                <select id="priority-input" class="priority-select" aria-label="Prioridad">
-                  <option value="baja">Baja</option>
-                  <option value="media" selected>Media</option>
-                  <option value="alta">Alta</option>
-                </select>
-              </label>
-              <label class="field-with-icon">
-                <span class="field-icon" id="icon-date" aria-hidden="true"></span>
-                <input id="due-date-input" class="date-input" type="date" aria-label="Fecha límite (opcional)" />
-              </label>
-              <label class="field-with-icon">
-                <span class="field-icon category-dot" id="category-select-dot" aria-hidden="true"></span>
-                <select id="category-input" class="category-select" aria-label="Categoría (opcional)">
-                  <option value="">Sin categoría</option>
-                </select>
-              </label>
-            </div>
-            <button type="submit" class="btn-add" aria-label="Agregar tarea">
-              <span id="icon-add" aria-hidden="true"></span>
-              Agregar tarea
-            </button>
-          </form>
-
-          <!-- Filtros: todas / pendientes / completadas -->
-          <div class="filters" id="filters" hidden>
-            <button class="filter-btn is-active" data-filter="all">Todas</button>
-            <button class="filter-btn" data-filter="pending">Pendientes</button>
-            <button class="filter-btn" data-filter="completed">Completadas</button>
-          </div>
-
-          <!-- Skeleton: se muestra mientras carga la primera vez -->
-          <ul class="task-list" id="skeleton-list" aria-hidden="true">
-            <li class="skeleton-item"></li>
+          <ul class="task-list" id="home-skeleton" aria-hidden="true">
             <li class="skeleton-item"></li>
             <li class="skeleton-item"></li>
           </ul>
 
-          <!-- Lista donde se renderizan las tareas dinámicamente -->
-          <ul id="task-list" class="task-list" hidden></ul>
+          <div id="home-body" hidden>
+            <h2 class="view-title">Tus rutinas</h2>
+            <ul class="entity-list" id="home-routines"></ul>
 
-          <!-- Estado vacío con ilustración -->
-          <div id="empty-state" class="empty-state" hidden>
-            <svg class="empty-illustration" viewBox="0 0 160 140" width="140" height="122" aria-hidden="true">
-              <rect x="30" y="14" width="100" height="118" rx="16" class="empty-illustration-card" />
-              <rect x="58" y="4" width="44" height="20" rx="8" class="empty-illustration-clip" />
-              <line x1="48" y1="50" x2="112" y2="50" class="empty-illustration-line" />
-              <line x1="48" y1="70" x2="112" y2="70" class="empty-illustration-line" />
-              <line x1="48" y1="90" x2="90" y2="90" class="empty-illustration-line" />
-              <circle cx="118" cy="108" r="26" class="empty-illustration-badge" />
-              <path d="M107 108l8 8 16-16" class="empty-illustration-check" />
-            </svg>
-            <p class="empty-title" id="empty-title">No hay tareas todavía</p>
-            <p class="empty-subtitle" id="empty-subtitle">¡Agrega la primera y comienza tu racha! 🚀</p>
+            <h2 class="view-title">Récords recientes</h2>
+            <ul class="entity-list" id="home-records"></ul>
           </div>
         </section>
 
-        <!-- ==================== Vista: Estadísticas ==================== -->
-        <section class="view" id="view-stats" hidden>
-          <h2 class="view-title">Esta semana</h2>
-          <div class="chart-card card">
-            <div class="chart-spinner" id="chart-spinner">
-              <span class="spinner"></span>
-            </div>
-            <svg id="week-chart" class="week-chart" viewBox="0 0 280 160" hidden></svg>
-            <p class="chart-empty" id="chart-empty" hidden>Todavía no completaste tareas esta semana.</p>
+        <!-- ==================== Vista: Rutinas ==================== -->
+        <section class="view" id="view-routines" hidden>
+          <h2 class="view-title">Generar rutina</h2>
+          <div class="card generator-card">
+            <p class="field-label">Elige los grupos musculares a entrenar</p>
+            <div class="muscle-chips" id="muscle-chips"></div>
+            <button type="button" class="btn-add" id="generate-btn">
+              <span id="icon-generate" aria-hidden="true"></span>
+              Generar rutina
+            </button>
           </div>
 
-          <h2 class="view-title">Por categoría</h2>
-          <ul class="category-summary card" id="category-summary"></ul>
+          <div class="card generator-preview" id="generator-preview" hidden>
+            <div class="preview-header">
+              <h3>Rutina propuesta</h3>
+              <button type="button" class="icon-btn" id="regenerate-btn" aria-label="Volver a generar"></button>
+            </div>
+            <ul class="exercise-edit-list" id="preview-exercises"></ul>
+            <form id="save-routine-form" class="save-routine-form" autocomplete="off">
+              <input
+                id="routine-name-input"
+                type="text"
+                placeholder="Nombre de la rutina (ej. Empuje lunes)"
+                maxlength="60"
+                required
+              />
+              <button type="submit" class="btn-add">Guardar rutina</button>
+            </form>
+          </div>
+
+          <h2 class="view-title">Rutinas guardadas</h2>
+          <ul class="entity-list" id="routines-list"></ul>
+          <p class="empty-hint" id="routines-empty" hidden>
+            Todavía no guardaste ninguna rutina. ¡Genera la primera arriba! 🚀
+          </p>
+        </section>
+
+        <!-- ==================== Vista: Entrenar ==================== -->
+        <section class="view" id="view-train" hidden>
+          <div id="train-picker">
+            <h2 class="view-title">Elige una rutina</h2>
+            <ul class="entity-list" id="train-routine-list"></ul>
+            <p class="empty-hint" id="train-empty" hidden>
+              Crea una rutina en la pestaña "Rutinas" para empezar a entrenar.
+            </p>
+          </div>
+
+          <div id="train-session" hidden>
+            <div class="card stopwatch-card">
+              <span class="stopwatch-label">Tiempo de entrenamiento</span>
+              <span class="stopwatch-time" id="stopwatch-time">00:00</span>
+            </div>
+
+            <h2 class="view-title" id="train-routine-name">Rutina</h2>
+            <ul class="exercise-edit-list" id="train-exercises"></ul>
+
+            <div class="train-actions">
+              <button type="button" class="btn-cancel-wide" id="cancel-workout-btn">Cancelar</button>
+              <button type="button" class="btn-add" id="finish-workout-btn">Finalizar entrenamiento</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== Vista: Progreso ==================== -->
+        <section class="view" id="view-progress" hidden>
+          <h2 class="view-title">Peso corporal</h2>
+          <div class="card chart-card">
+            <div class="chart-spinner" id="weight-chart-spinner"><span class="spinner"></span></div>
+            <svg id="weight-chart" class="weight-chart" viewBox="0 0 280 140" hidden></svg>
+            <p class="chart-empty" id="weight-chart-empty" hidden>Todavía no registraste tu peso.</p>
+          </div>
+          <form id="weight-form" class="weight-form" autocomplete="off">
+            <input id="weight-input" type="number" step="0.1" min="1" max="400" placeholder="Peso en kg" required />
+            <button type="submit" class="btn-add">Registrar</button>
+          </form>
+
+          <h2 class="view-title">Récords personales</h2>
+          <ul class="entity-list" id="records-list"></ul>
+          <p class="empty-hint" id="records-empty" hidden>
+            Todavía no tienes récords. ¡Registra un entrenamiento para empezar! 🏆
+          </p>
+
+          <h2 class="view-title">Entrenamientos recientes</h2>
+          <ul class="entity-list" id="workouts-list"></ul>
+        </section>
+
+        <!-- ==================== Vista: Perfil ==================== -->
+        <section class="view" id="view-profile" hidden>
+          <h2 class="view-title">Tu perfil</h2>
+          <form id="profile-form" class="card profile-form" autocomplete="off">
+            <label class="profile-field">
+              <span>Nombre</span>
+              <input id="profile-name" type="text" maxlength="80" placeholder="Tu nombre" />
+            </label>
+            <div class="form-row">
+              <label class="profile-field">
+                <span>Edad</span>
+                <input id="profile-age" type="number" min="10" max="100" placeholder="Años" />
+              </label>
+              <label class="profile-field">
+                <span>Peso (kg)</span>
+                <input id="profile-weight" type="number" step="0.1" min="1" max="400" placeholder="kg" />
+              </label>
+              <label class="profile-field">
+                <span>Altura (cm)</span>
+                <input id="profile-height" type="number" step="0.5" min="1" max="260" placeholder="cm" />
+              </label>
+            </div>
+            <label class="profile-field">
+              <span>Objetivo</span>
+              <select id="profile-goal">
+                <option value="">Elige un objetivo</option>
+                <option value="ganar_musculo">Ganar músculo</option>
+                <option value="perder_grasa">Perder grasa</option>
+                <option value="mantenimiento">Mantenimiento</option>
+              </select>
+            </label>
+            <button type="submit" class="btn-add">Guardar perfil</button>
+          </form>
         </section>
       </main>
 
       <!-- ==================== Barra de navegación inferior ==================== -->
       <nav class="bottom-nav">
-        <button class="nav-btn is-active" data-view="tasks" type="button">
-          <span class="nav-icon" id="nav-icon-tasks" aria-hidden="true"></span>
-          <span>Tareas</span>
+        <button class="nav-btn is-active" data-view="home" type="button">
+          <span class="nav-icon" id="nav-icon-home" aria-hidden="true"></span>
+          <span>Inicio</span>
         </button>
-        <button class="nav-btn" data-view="stats" type="button">
-          <span class="nav-icon" id="nav-icon-stats" aria-hidden="true"></span>
-          <span>Estadísticas</span>
+        <button class="nav-btn" data-view="routines" type="button">
+          <span class="nav-icon" id="nav-icon-routines" aria-hidden="true"></span>
+          <span>Rutinas</span>
+        </button>
+        <button class="nav-btn" data-view="train" type="button">
+          <span class="nav-icon" id="nav-icon-train" aria-hidden="true"></span>
+          <span>Entrenar</span>
+        </button>
+        <button class="nav-btn" data-view="progress" type="button">
+          <span class="nav-icon" id="nav-icon-progress" aria-hidden="true"></span>
+          <span>Progreso</span>
+        </button>
+        <button class="nav-btn" data-view="profile" type="button">
+          <span class="nav-icon" id="nav-icon-profile" aria-hidden="true"></span>
+          <span>Perfil</span>
         </button>
       </nav>
     </div>
 
-    <!-- ==================== Modal: gestionar categorías ==================== -->
-    <div class="modal-overlay" id="category-modal" hidden>
-      <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="category-modal-title">
-        <div class="modal-header">
-          <h3 id="category-modal-title">Categorías</h3>
-          <button class="icon-btn" id="category-modal-close" type="button" aria-label="Cerrar"></button>
-        </div>
-
-        <ul class="category-manage-list" id="category-manage-list"></ul>
-
-        <form id="category-form" class="category-form" autocomplete="off">
-          <input
-            id="category-name-input"
-            type="text"
-            placeholder="Nombre de la categoría"
-            maxlength="40"
-            aria-label="Nombre de la nueva categoría"
-            required
-          />
-          <div class="color-swatches" id="color-swatches"></div>
-          <button type="submit" class="btn-add">Crear categoría</button>
-        </form>
+    <!-- ==================== Celebración al finalizar un entrenamiento ==================== -->
+    <div class="modal-overlay" id="celebration-modal" hidden>
+      <div class="modal card celebration" role="dialog" aria-modal="true" aria-labelledby="celebration-title">
+        <div class="celebration-icon" id="celebration-icon">🏆</div>
+        <h3 id="celebration-title">¡Entrenamiento completado!</h3>
+        <p id="celebration-duration"></p>
+        <ul class="celebration-records" id="celebration-records"></ul>
+        <button type="button" class="btn-add" id="celebration-close">Genial</button>
       </div>
     </div>
 
-    <script src="app.js"></script>
+    <script type="module" src="js/app.js"></script>
   </body>
 </html>

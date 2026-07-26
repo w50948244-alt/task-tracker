@@ -1,7 +1,7 @@
 {
   "name": "task-tracker",
   "version": "1.0.0",
-  "description": "Lista de tareas full-stack (Express + PostgreSQL) lista para producción",
+  "description": "RomanoFit: app de fitness full-stack (Express + PostgreSQL) lista para producción",
   "main": "server.js",
   "type": "commonjs",
   "scripts": {
